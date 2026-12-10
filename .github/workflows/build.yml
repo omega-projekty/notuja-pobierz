@@ -161,6 +161,17 @@ jobs:
         if: steps.signing.outputs.signed == 'true'
         working-directory: mobile/android
         run: ./gradlew assembleRelease bundleRelease --no-daemon
+      # Google Play przyjmie tylko pliki podpisane tym samym kluczem przesyłania (SHA-256 6D:36:4E:79...).
+      - name: Sprawdź klucz podpisu AAB
+        if: steps.signing.outputs.signed == 'true'
+        working-directory: mobile/android/app/build/outputs/bundle/release
+        run: |
+          sha=$(keytool -printcert -jarfile app-release.aab | grep -m1 'SHA256:' | awk '{print $2}')
+          echo "SHA-256 certyfikatu AAB: $sha"
+          case "$sha" in
+            6D:36:4E:79:*) echo "Klucz przesyłania zgodny." ;;
+            *) echo "::error::AAB podpisany innym kluczem niż 6D:36:4E:79"; exit 1 ;;
+          esac
       # Plik .aab jest tylko do Google Play (wgrywany ręcznie w Play Console), nie trafia do wydania.
       - uses: actions/upload-artifact@v4
         if: steps.signing.outputs.signed == 'true'
