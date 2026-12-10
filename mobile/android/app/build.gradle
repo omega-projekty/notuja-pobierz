@@ -19,6 +19,7 @@ def notujaKeyPassword = notujaProp('ANDROID_KEY_PASSWORD')
 def notujaHasSigning = notujaKeystoreFile != null && notujaKeystorePassword != null &&
         notujaKeyAlias != null && notujaKeyPassword != null && file(notujaKeystoreFile).exists()
 def notujaVersionCode = (notujaProp('NOTUJA_VERSION_CODE') ?: '1').toInteger()
+def notujaVersionName = (notujaProp('NOTUJA_VERSION_TAG') ?: '0.2.2').replaceFirst('^v', '')
 
 android {
     namespace = "pl.notuja.app"
@@ -28,7 +29,7 @@ android {
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
         versionCode notujaVersionCode
-        versionName "0.1.1"
+        versionName notujaVersionName
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.

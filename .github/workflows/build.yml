@@ -113,6 +113,7 @@ jobs:
         working-directory: mobile
     env:
       NOTUJA_VERSION_CODE: ${{ github.run_number }}
+      NOTUJA_VERSION_TAG: ${{ github.event.inputs.tag || github.ref_name }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -159,7 +160,14 @@ jobs:
       - name: Zbuduj (podpisane)
         if: steps.signing.outputs.signed == 'true'
         working-directory: mobile/android
-        run: ./gradlew assembleRelease --no-daemon
+        run: ./gradlew assembleRelease bundleRelease --no-daemon
+      # Plik .aab jest tylko do Google Play (wgrywany ręcznie w Play Console), nie trafia do wydania.
+      - uses: actions/upload-artifact@v4
+        if: steps.signing.outputs.signed == 'true'
+        with:
+          name: notuja-google-play-aab
+          path: mobile/android/app/build/outputs/bundle/release/app-release.aab
+          if-no-files-found: error
       - name: Zbuduj (debug)
         if: steps.signing.outputs.signed != 'true'
         working-directory: mobile/android
