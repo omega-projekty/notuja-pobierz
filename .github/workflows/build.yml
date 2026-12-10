@@ -166,7 +166,8 @@ jobs:
         if: steps.signing.outputs.signed == 'true'
         working-directory: mobile/android/app/build/outputs/bundle/release
         run: |
-          sha=$(keytool -printcert -jarfile app-release.aab | grep -m1 'SHA256:' | awk '{print $2}')
+          cert=$(keytool -printcert -jarfile app-release.aab)
+          sha=$(printf '%s\n' "$cert" | awk '/SHA256:/ {print $2; exit}')
           echo "SHA-256 certyfikatu AAB: $sha"
           case "$sha" in
             6D:36:4E:79:*) echo "Klucz przesyłania zgodny." ;;
