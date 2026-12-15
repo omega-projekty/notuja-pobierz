@@ -13,6 +13,13 @@ on:
         description: "Wersja w App Store, np. 1.0.0"
         required: false
         default: "1.0.0"
+  # Ręczne uruchomienie działa dopiero, gdy ten plik jest w main; do tego czasu gałąź claude/ios buduje się po push.
+  push:
+    branches:
+      - "claude/ios"
+    paths:
+      - "mobile/**"
+      - ".github/workflows/ios.yml"
 
 permissions:
   contents: read
