@@ -1,10 +1,11 @@
-name: iPhone (Notuja)
+name: iPhone i Mac (Notuja)
 
-# Buduje aplikację na iPhone'a na maszynie macOS w GitHub Actions (bez Maca u nas).
-# Zawsze: build bez podpisu (sprawdza, że projekt się kompiluje).
+# Buduje aplikację na iPhone'a i na Maca (Mac Catalyst, ten sam projekt mobile/ios i ten sam pl.notuja.app,
+# czyli jeden zakup w App Store i Mac App Store) na maszynie macOS w GitHub Actions (bez Maca u nas).
+# Zawsze: buildy bez podpisu (sprawdzają, że projekt się kompiluje).
 # Gdy są sekrety App Store Connect (ASC_KEY_ID, ASC_ISSUER_ID, ASC_KEY_P8, APPLE_TEAM_ID):
-# podpisane archiwum i wysyłka do TestFlight. Podpis automatyczny przez klucz API, bez fastlane match.
-# Uruchomienie: Actions → iPhone (Notuja) → Run workflow.
+# podpisane archiwa i wysyłka do App Store Connect (TestFlight). Podpis automatyczny przez klucz API, bez fastlane match.
+# Uruchomienie: Actions → iPhone i Mac (Notuja) → Run workflow.
 
 on:
   workflow_dispatch:
@@ -30,15 +31,17 @@ concurrency:
 
 jobs:
   ios:
-    name: iPhone (build i TestFlight)
+    name: iPhone i Mac (build i TestFlight)
     runs-on: macos-latest
-    timeout-minutes: 60
+    timeout-minutes: 75
     defaults:
       run:
-        working-directory: mobile
+        working-directory: mobile/ios/App
     env:
       MARKETING_VERSION: ${{ github.event.inputs.version || '1.0.0' }}
       BUILD_NUMBER: ${{ github.run_number }}
+      IOS_DEST: "generic/platform=iOS"
+      MAC_DEST: "generic/platform=macOS,variant=Mac Catalyst"
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -52,40 +55,57 @@ jobs:
           xcode=$(ls -d /Applications/Xcode_*.app | grep -v -i beta | sort -V | tail -1)
           sudo xcode-select -s "$xcode"
           xcodebuild -version
-      - run: npm ci
-      - name: Capacitor sync
-        run: npx cap sync ios
+      - name: npm ci i Capacitor sync
+        working-directory: mobile
+        run: |
+          npm ci
+          npx cap sync ios
       - name: Schematy projektu
-        working-directory: mobile/ios/App
         run: xcodebuild -list -project App.xcodeproj
 
-      - name: Build bez podpisu
-        working-directory: mobile/ios/App
+      - name: iPhone, build bez podpisu
         run: |
           set -o pipefail
           xcodebuild build \
             -project App.xcodeproj -scheme App -configuration Release \
-            -destination 'generic/platform=iOS' \
+            -destination "$IOS_DEST" \
             -derivedDataPath "$RUNNER_TEMP/dd" \
             MARKETING_VERSION="$MARKETING_VERSION" CURRENT_PROJECT_VERSION="$BUILD_NUMBER" \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
-            | tee "$RUNNER_TEMP/build.log" | grep -E "error:|warning: .*SceneDelegate|BUILD (SUCCEEDED|FAILED)" || true
-          test -d "$RUNNER_TEMP/dd/Build/Products/Release-iphoneos/App.app"
-      - name: Spakuj build bez podpisu
+            | tee "$RUNNER_TEMP/build-ios.log" | grep -E "error:|BUILD (SUCCEEDED|FAILED)" || true
+          test -d "$RUNNER_TEMP/dd/Build/Products/Release-iphoneos/Notuja.app"
+      - name: Mac, build bez podpisu (Mac Catalyst)
         run: |
+          set -o pipefail
+          xcodebuild build \
+            -project App.xcodeproj -scheme App -configuration Release \
+            -destination "$MAC_DEST" \
+            -derivedDataPath "$RUNNER_TEMP/dd" \
+            MARKETING_VERSION="$MARKETING_VERSION" CURRENT_PROJECT_VERSION="$BUILD_NUMBER" \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            | tee "$RUNNER_TEMP/build-mac.log" | grep -E "error:|BUILD (SUCCEEDED|FAILED)" || true
+          test -d "$RUNNER_TEMP/dd/Build/Products/Release-maccatalyst/Notuja.app"
+      - name: Spakuj buildy bez podpisu
+        run: |
+          mkdir -p "$RUNNER_TEMP/out"
           cd "$RUNNER_TEMP/dd/Build/Products/Release-iphoneos"
-          /usr/libexec/PlistBuddy -c "Print :CFBundleIdentifier" -c "Print :CFBundleShortVersionString" -c "Print :CFBundleVersion" App.app/Info.plist
-          ditto -c -k --keepParent App.app "$RUNNER_TEMP/Notuja-bez-podpisu.zip"
+          /usr/libexec/PlistBuddy -c "Print :CFBundleIdentifier" -c "Print :CFBundleShortVersionString" -c "Print :CFBundleVersion" Notuja.app/Info.plist
+          ditto -c -k --keepParent Notuja.app "$RUNNER_TEMP/out/Notuja-iPhone-bez-podpisu.zip"
+          cd "$RUNNER_TEMP/dd/Build/Products/Release-maccatalyst"
+          /usr/libexec/PlistBuddy -c "Print :CFBundleIdentifier" -c "Print :LSApplicationCategoryType" Notuja.app/Contents/Info.plist
+          lipo -info Notuja.app/Contents/MacOS/Notuja
+          ditto -c -k --keepParent Notuja.app "$RUNNER_TEMP/out/Notuja-Mac-bez-podpisu.zip"
       - uses: actions/upload-artifact@v4
         with:
-          name: notuja-ios-bez-podpisu
-          path: ${{ runner.temp }}/Notuja-bez-podpisu.zip
+          name: notuja-iphone-mac-bez-podpisu
+          path: ${{ runner.temp }}/out/*.zip
           if-no-files-found: error
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
-          name: notuja-ios-log
-          path: ${{ runner.temp }}/build.log
+          name: notuja-ios-logi
+          path: ${{ runner.temp }}/*.log
+          if-no-files-found: ignore
 
       - name: Klucz App Store Connect
         id: asc
@@ -108,59 +128,63 @@ jobs:
               echo "ASC_ISSUER_ID=$(clean "$ASC_ISSUER_ID")"
               echo "APPLE_TEAM_ID=$(clean "$APPLE_TEAM_ID")"
             } >> "$GITHUB_ENV"
-            echo "signed=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "::notice::Brak sekretów App Store Connect, pomijam podpis i TestFlight."
-            echo "signed=false" >> "$GITHUB_OUTPUT"
-          fi
-
-      - name: Archiwum podpisane
-        if: steps.asc.outputs.signed == 'true'
-        working-directory: mobile/ios/App
-        run: |
-          set -o pipefail
-          xcodebuild archive \
-            -project App.xcodeproj -scheme App -configuration Release \
-            -destination 'generic/platform=iOS' \
-            -archivePath "$RUNNER_TEMP/Notuja.xcarchive" \
-            -allowProvisioningUpdates \
-            -authenticationKeyPath "$ASC_KEY_PATH" -authenticationKeyID "$ASC_KEY_ID" -authenticationKeyIssuerID "$ASC_ISSUER_ID" \
-            DEVELOPMENT_TEAM="$APPLE_TEAM_ID" CODE_SIGN_STYLE=Automatic \
-            MARKETING_VERSION="$MARKETING_VERSION" CURRENT_PROJECT_VERSION="$BUILD_NUMBER" \
-            | tee "$RUNNER_TEMP/archive.log" | grep -E "error:|ARCHIVE (SUCCEEDED|FAILED)" || true
-          test -d "$RUNNER_TEMP/Notuja.xcarchive"
-
-      - name: Wyślij do TestFlight
-        if: steps.asc.outputs.signed == 'true'
-        working-directory: mobile/ios/App
-        run: |
-          cat > "$RUNNER_TEMP/ExportOptions.plist" <<EOF
+            cat > "$RUNNER_TEMP/ExportOptions.plist" <<EOF
           <?xml version="1.0" encoding="UTF-8"?>
           <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
           <plist version="1.0">
           <dict>
             <key>method</key><string>app-store-connect</string>
             <key>destination</key><string>upload</string>
-            <key>teamID</key><string>$APPLE_TEAM_ID</string>
+            <key>teamID</key><string>$(clean "$APPLE_TEAM_ID")</string>
             <key>signingStyle</key><string>automatic</string>
             <key>uploadSymbols</key><true/>
             <key>manageAppVersionAndBuildNumber</key><false/>
           </dict>
           </plist>
           EOF
-          xcodebuild -exportArchive \
-            -archivePath "$RUNNER_TEMP/Notuja.xcarchive" \
-            -exportOptionsPlist "$RUNNER_TEMP/ExportOptions.plist" \
-            -exportPath "$RUNNER_TEMP/export" \
-            -allowProvisioningUpdates \
-            -authenticationKeyPath "$ASC_KEY_PATH" -authenticationKeyID "$ASC_KEY_ID" -authenticationKeyIssuerID "$ASC_ISSUER_ID"
-          echo "Wysłano wersję $MARKETING_VERSION ($BUILD_NUMBER). Po kilkunastu minutach pojawi się w App Store Connect → TestFlight."
+            echo "signed=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::Brak sekretów App Store Connect, pomijam podpis i wysyłkę do TestFlight."
+            echo "signed=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: iPhone, archiwum i wysyłka do TestFlight
+        if: steps.asc.outputs.signed == 'true'
+        run: |
+          set -o pipefail
+          auth=(-allowProvisioningUpdates -authenticationKeyPath "$ASC_KEY_PATH" -authenticationKeyID "$ASC_KEY_ID" -authenticationKeyIssuerID "$ASC_ISSUER_ID")
+          xcodebuild archive \
+            -project App.xcodeproj -scheme App -configuration Release \
+            -destination "$IOS_DEST" -archivePath "$RUNNER_TEMP/Notuja-iPhone.xcarchive" "${auth[@]}" \
+            DEVELOPMENT_TEAM="$APPLE_TEAM_ID" CODE_SIGN_STYLE=Automatic \
+            MARKETING_VERSION="$MARKETING_VERSION" CURRENT_PROJECT_VERSION="$BUILD_NUMBER" \
+            | tee "$RUNNER_TEMP/archive-ios.log" | grep -E "error:|ARCHIVE (SUCCEEDED|FAILED)" || true
+          test -d "$RUNNER_TEMP/Notuja-iPhone.xcarchive"
+          xcodebuild -exportArchive -archivePath "$RUNNER_TEMP/Notuja-iPhone.xcarchive" \
+            -exportOptionsPlist "$RUNNER_TEMP/ExportOptions.plist" -exportPath "$RUNNER_TEMP/export-ios" "${auth[@]}"
+          echo "iPhone: wysłano $MARKETING_VERSION ($BUILD_NUMBER). Po kilkunastu minutach będzie w App Store Connect → TestFlight."
+
+      - name: Mac, archiwum i wysyłka do App Store Connect
+        if: steps.asc.outputs.signed == 'true'
+        run: |
+          set -o pipefail
+          auth=(-allowProvisioningUpdates -authenticationKeyPath "$ASC_KEY_PATH" -authenticationKeyID "$ASC_KEY_ID" -authenticationKeyIssuerID "$ASC_ISSUER_ID")
+          xcodebuild archive \
+            -project App.xcodeproj -scheme App -configuration Release \
+            -destination "$MAC_DEST" -archivePath "$RUNNER_TEMP/Notuja-Mac.xcarchive" "${auth[@]}" \
+            DEVELOPMENT_TEAM="$APPLE_TEAM_ID" CODE_SIGN_STYLE=Automatic \
+            MARKETING_VERSION="$MARKETING_VERSION" CURRENT_PROJECT_VERSION="$BUILD_NUMBER" \
+            | tee "$RUNNER_TEMP/archive-mac.log" | grep -E "error:|ARCHIVE (SUCCEEDED|FAILED)" || true
+          test -d "$RUNNER_TEMP/Notuja-Mac.xcarchive"
+          xcodebuild -exportArchive -archivePath "$RUNNER_TEMP/Notuja-Mac.xcarchive" \
+            -exportOptionsPlist "$RUNNER_TEMP/ExportOptions.plist" -exportPath "$RUNNER_TEMP/export-mac" "${auth[@]}"
+          echo "Mac: wysłano $MARKETING_VERSION ($BUILD_NUMBER). Będzie w App Store Connect → TestFlight (macOS)."
 
       - uses: actions/upload-artifact@v4
         if: failure() && steps.asc.outputs.signed == 'true'
         with:
-          name: notuja-ios-archive-log
-          path: ${{ runner.temp }}/archive.log
+          name: notuja-ios-logi-archiwum
+          path: ${{ runner.temp }}/archive-*.log
           if-no-files-found: ignore
       - name: Usuń klucz
         if: always()

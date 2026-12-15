@@ -43,6 +43,8 @@
       </array>
     </dict>
 	</dict>
+	<key>LSApplicationCategoryType</key>
+	<string>public.app-category.education</string>
 	<key>ITSAppUsesNonExemptEncryption</key>
 	<false/>
 	<key>NSMicrophoneUsageDescription</key>

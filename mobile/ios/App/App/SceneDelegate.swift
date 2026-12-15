@@ -8,6 +8,9 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     func scene(_ scene: UIScene, willConnectTo session: UISceneSession, options connectionOptions: UIScene.ConnectionOptions) {
         guard let windowScene = scene as? UIWindowScene else { return }
 
+        #if targetEnvironment(macCatalyst)
+        windowScene.sizeRestrictions?.minimumSize = CGSize(width: 900, height: 640)
+        #endif
         window = UIWindow(windowScene: windowScene)
         window?.rootViewController = NotujaViewController()
         window?.makeKeyAndVisible()
@@ -28,10 +31,27 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
 /// platform() == "ios", version(), setRecording(active, title), isRecordingServiceActive(), reload().
 /// Podczas nagrania ekran nie gaśnie, a po wyjściu do innej aplikacji nagranie trwa dalej
 /// (UIBackgroundModes audio w Info.plist; mikrofon trzyma WebKit przez getUserMedia).
+/// Ten sam projekt buduje się jako aplikacja na Maca (Mac Catalyst): wtedy platform() == "mac"
+/// i dopisek NotujaMac zamiast NotujaIOS, żeby strona wiedziała, że to aplikacja z Mac App Store.
 class NotujaViewController: CAPBridgeViewController {
     private static let handlerName = "notujaNative"
+    #if targetEnvironment(macCatalyst)
+    private static let platform = "mac"
+    #else
+    private static let platform = "ios"
+    #endif
     private var recording = false
     private var backgroundTask: UIBackgroundTaskIdentifier = .invalid
+
+    override func webViewConfiguration(for instanceConfiguration: InstanceConfiguration) -> WKWebViewConfiguration {
+        let config = super.webViewConfiguration(for: instanceConfiguration)
+        #if targetEnvironment(macCatalyst)
+        if let name = config.applicationNameForUserAgent {
+            config.applicationNameForUserAgent = name.replacingOccurrences(of: "NotujaIOS/", with: "NotujaMac/")
+        }
+        #endif
+        return config
+    }
 
     override func capacitorDidLoad() {
         super.capacitorDidLoad()
@@ -55,7 +75,7 @@ class NotujaViewController: CAPBridgeViewController {
           }
           post({ type: "page" });
           window.notujaNative = {
-            platform: function () { return "ios"; },
+            platform: function () { return "\(platform)"; },
             version: function () { return "\(version)"; },
             setRecording: function (active, title) {
               recording = !!active;
