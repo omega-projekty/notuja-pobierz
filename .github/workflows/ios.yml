@@ -59,15 +59,18 @@ jobs:
         working-directory: mobile
         run: |
           npm ci
+          pod --version
+          # Na Macu sync robi też pod install (Capacitor z CocoaPods, bo paczka SPM nie ma wersji dla Mac Catalyst).
           npx cap sync ios
+          test -d ios/App/Pods
       - name: Schematy projektu
-        run: xcodebuild -list -project App.xcodeproj
+        run: xcodebuild -list -workspace App.xcworkspace
 
       - name: iPhone, build bez podpisu
         run: |
           set -o pipefail
           xcodebuild build \
-            -project App.xcodeproj -scheme App -configuration Release \
+            -workspace App.xcworkspace -scheme App -configuration Release \
             -destination "$IOS_DEST" \
             -derivedDataPath "$RUNNER_TEMP/dd" \
             MARKETING_VERSION="$MARKETING_VERSION" CURRENT_PROJECT_VERSION="$BUILD_NUMBER" \
@@ -78,7 +81,7 @@ jobs:
         run: |
           set -o pipefail
           xcodebuild build \
-            -project App.xcodeproj -scheme App -configuration Release \
+            -workspace App.xcworkspace -scheme App -configuration Release \
             -destination "$MAC_DEST" \
             -derivedDataPath "$RUNNER_TEMP/dd" \
             MARKETING_VERSION="$MARKETING_VERSION" CURRENT_PROJECT_VERSION="$BUILD_NUMBER" \
@@ -154,7 +157,7 @@ jobs:
           set -o pipefail
           auth=(-allowProvisioningUpdates -authenticationKeyPath "$ASC_KEY_PATH" -authenticationKeyID "$ASC_KEY_ID" -authenticationKeyIssuerID "$ASC_ISSUER_ID")
           xcodebuild archive \
-            -project App.xcodeproj -scheme App -configuration Release \
+            -workspace App.xcworkspace -scheme App -configuration Release \
             -destination "$IOS_DEST" -archivePath "$RUNNER_TEMP/Notuja-iPhone.xcarchive" "${auth[@]}" \
             DEVELOPMENT_TEAM="$APPLE_TEAM_ID" CODE_SIGN_STYLE=Automatic \
             MARKETING_VERSION="$MARKETING_VERSION" CURRENT_PROJECT_VERSION="$BUILD_NUMBER" \
@@ -170,7 +173,7 @@ jobs:
           set -o pipefail
           auth=(-allowProvisioningUpdates -authenticationKeyPath "$ASC_KEY_PATH" -authenticationKeyID "$ASC_KEY_ID" -authenticationKeyIssuerID "$ASC_ISSUER_ID")
           xcodebuild archive \
-            -project App.xcodeproj -scheme App -configuration Release \
+            -workspace App.xcworkspace -scheme App -configuration Release \
             -destination "$MAC_DEST" -archivePath "$RUNNER_TEMP/Notuja-Mac.xcarchive" "${auth[@]}" \
             DEVELOPMENT_TEAM="$APPLE_TEAM_ID" CODE_SIGN_STYLE=Automatic \
             MARKETING_VERSION="$MARKETING_VERSION" CURRENT_PROJECT_VERSION="$BUILD_NUMBER" \
