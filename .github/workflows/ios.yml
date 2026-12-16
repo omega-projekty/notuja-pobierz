@@ -156,10 +156,13 @@ jobs:
         run: |
           set -o pipefail
           auth=(-allowProvisioningUpdates -authenticationKeyPath "$ASC_KEY_PATH" -authenticationKeyID "$ASC_KEY_ID" -authenticationKeyIssuerID "$ASC_ISSUER_ID")
+          # Archiwum bez podpisu: podpis deweloperski wymaga zarejestrowanego iPhone'a, a konto nie ma urządzeń.
+          # Podpis dystrybucyjny (certyfikat i profil App Store) robi dopiero -exportArchive przez klucz API.
+          # iPhone nie ma uprawnień w App.entitlements (są tylko dla macOS), więc nic nie ginie.
           xcodebuild archive \
             -workspace App.xcworkspace -scheme App -configuration Release \
-            -destination "$IOS_DEST" -archivePath "$RUNNER_TEMP/Notuja-iPhone.xcarchive" "${auth[@]}" \
-            DEVELOPMENT_TEAM="$APPLE_TEAM_ID" CODE_SIGN_STYLE=Automatic \
+            -destination "$IOS_DEST" -archivePath "$RUNNER_TEMP/Notuja-iPhone.xcarchive" \
+            DEVELOPMENT_TEAM="$APPLE_TEAM_ID" CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
             MARKETING_VERSION="$MARKETING_VERSION" CURRENT_PROJECT_VERSION="$BUILD_NUMBER" \
             | tee "$RUNNER_TEMP/archive-ios.log" | grep -E "error:|ARCHIVE (SUCCEEDED|FAILED)" || true
           test -d "$RUNNER_TEMP/Notuja-iPhone.xcarchive"
@@ -168,7 +171,7 @@ jobs:
           echo "iPhone: wysłano $MARKETING_VERSION ($BUILD_NUMBER). Po kilkunastu minutach będzie w App Store Connect → TestFlight."
 
       - name: Mac, archiwum i wysyłka do App Store Connect
-        if: steps.asc.outputs.signed == 'true'
+        if: ${{ !cancelled() && steps.asc.outputs.signed == 'true' }}
         run: |
           set -o pipefail
           auth=(-allowProvisioningUpdates -authenticationKeyPath "$ASC_KEY_PATH" -authenticationKeyID "$ASC_KEY_ID" -authenticationKeyIssuerID "$ASC_ISSUER_ID")
