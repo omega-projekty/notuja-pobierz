@@ -19,7 +19,7 @@ def notujaKeyPassword = notujaProp('ANDROID_KEY_PASSWORD')
 def notujaHasSigning = notujaKeystoreFile != null && notujaKeystorePassword != null &&
         notujaKeyAlias != null && notujaKeyPassword != null && file(notujaKeystoreFile).exists()
 def notujaVersionCode = (notujaProp('NOTUJA_VERSION_CODE') ?: '1').toInteger()
-def notujaVersionName = (notujaProp('NOTUJA_VERSION_TAG') ?: '0.3.0').replaceFirst('^v', '')
+def notujaVersionName = (notujaProp('NOTUJA_VERSION_TAG') ?: '0.4.0').replaceFirst('^v', '')
 
 android {
     namespace = "pl.notuja.app"

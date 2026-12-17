@@ -18,6 +18,8 @@ on:
   push:
     branches:
       - "claude/ios"
+      # Gałąź z natywnym nagrywaniem: tylko buildy bez podpisu, bez wysyłki do TestFlight.
+      - "claude/natywne-nagrywanie"
     paths:
       - "mobile/**"
       - ".github/workflows/ios.yml"
@@ -112,6 +114,7 @@ jobs:
 
       - name: Klucz App Store Connect
         id: asc
+        if: github.ref == 'refs/heads/claude/ios' || github.event_name == 'workflow_dispatch'
         env:
           ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
           ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}

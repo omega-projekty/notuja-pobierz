@@ -20,8 +20,8 @@ import androidx.core.app.ServiceCompat;
 import androidx.core.content.ContextCompat;
 
 /**
- * Usługa pierwszoplanowa typu "microphone". Sama niczego nie nagrywa - nagrywa strona
- * w WebView (getUserMedia + MediaRecorder). Usługa utrzymuje proces przy życiu, pokazuje
+ * Usługa pierwszoplanowa typu "microphone". Sama niczego nie nagrywa - nagrywa SegmentRecorder
+ * (od 0.4.0) albo strona w WebView (starsza strona). Usługa utrzymuje proces przy życiu, pokazuje
  * stałe powiadomienie i trzyma częściową blokadę wybudzenia, dzięki czemu nagrywanie
  * trwa przy zgaszonym ekranie i po przejściu aplikacji w tło.
  *
@@ -122,6 +122,12 @@ public class RecordingService extends Service {
     @Override
     public void onDestroy() {
         running = false;
+        // Usunięcie aplikacji z ostatnich albo zamknięcie przez system: bieżąca część zostaje
+        // domknięta i czeka na dysku na wysyłkę przy następnym uruchomieniu. Gdy startForeground się
+        // nie udał, nagranie przy otwartej aplikacji trwa dalej i kończy je strona.
+        if (foregroundStarted) {
+            SegmentRecorder.get(this).stopBlocking();
+        }
         releaseWakeLock();
         try {
             if (foregroundStarted) {

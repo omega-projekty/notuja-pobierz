@@ -14,6 +14,12 @@ on:
   push:
     tags:
       - "v*"
+    # Gałęzie claude/*: sam build Androida (sprawdza kompilację), bez wydania i bez Windows/Mac.
+    branches:
+      - "claude/**"
+    paths:
+      - "mobile/**"
+      - ".github/workflows/build.yml"
 
 permissions:
   contents: read
@@ -25,6 +31,7 @@ concurrency:
 jobs:
   windows:
     name: Windows (instalator)
+    if: github.ref_type == 'tag' || github.event_name == 'workflow_dispatch'
     runs-on: windows-latest
     timeout-minutes: 30
     defaults:
@@ -52,6 +59,7 @@ jobs:
 
   mac:
     name: macOS (dmg)
+    if: github.ref_type == 'tag' || github.event_name == 'workflow_dispatch'
     runs-on: macos-latest
     timeout-minutes: 45
     defaults:
@@ -113,7 +121,7 @@ jobs:
         working-directory: mobile
     env:
       NOTUJA_VERSION_CODE: ${{ github.run_number }}
-      NOTUJA_VERSION_TAG: ${{ github.event.inputs.tag || github.ref_name }}
+      NOTUJA_VERSION_TAG: ${{ github.event.inputs.tag || (github.ref_type == 'tag' && github.ref_name) || '' }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -204,6 +212,7 @@ jobs:
   release:
     name: Wydanie GitHub
     needs: [windows, mac, android]
+    if: github.ref_type == 'tag' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     permissions:
       contents: write

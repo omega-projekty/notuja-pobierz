@@ -4,7 +4,7 @@
     <!-- Sieć -->
     <uses-permission android:name="android.permission.INTERNET" />
 
-    <!-- Mikrofon: nagrywa strona w WebView (getUserMedia); MODIFY_AUDIO_SETTINGS wymaga Capacitor -->
+    <!-- Mikrofon: nagrywa SegmentRecorder (natywnie) albo strona w WebView; MODIFY_AUDIO_SETTINGS wymaga Capacitor -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
 

@@ -26,7 +26,7 @@ const config = {
   android: {
     backgroundColor: "#f5f4f1",
     allowMixedContent: false,
-    appendUserAgent: "NotujaAndroid/0.1.1",
+    appendUserAgent: "NotujaAndroid/0.4.0",
   },
   // iPhone: strona rozpoznaje aplikację po dopisku NotujaIOS (bez cennika i zakupów, zasada App Store 3.1.1).
   // Dopisek nie zawiera słowa Android, więc nagroda za aplikację z Google Play nie dotyczy iPhone'a.

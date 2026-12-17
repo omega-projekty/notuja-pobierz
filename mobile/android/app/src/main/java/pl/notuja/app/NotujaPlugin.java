@@ -8,16 +8,23 @@ import android.util.Log;
 import android.view.View;
 import android.webkit.JavascriptInterface;
 import android.webkit.WebView;
+import androidx.activity.result.ActivityResultLauncher;
+import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.core.app.ActivityCompat;
 import androidx.core.content.ContextCompat;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.WebViewListener;
 import com.getcapacitor.annotation.CapacitorPlugin;
+import org.json.JSONException;
+import org.json.JSONObject;
 
 /**
  * Most między stroną a natywną powłoką. Wystawia w WebView obiekt
  * <code>window.notujaNative</code> i pilnuje, żeby WebView nie "zasypiał" w tle,
  * dopóki trwa nagrywanie.
+ *
+ * Od 0.4.0 nagrywa też natywnie (SegmentRecorder): strona woła recorderCall(id, metoda, argumenty),
+ * a odpowiedź wraca przez window.__notujaRecorderReply(id, wynik).
  *
  * Zrobione jako wtyczka Capacitora wyłącznie dlatego, że Plugin.load() wykonuje się
  * przed pierwszym loadUrl() - obiekt jest więc dostępny już na pierwszej stronie.
@@ -34,8 +41,19 @@ public class NotujaPlugin extends Plugin {
     private volatile boolean activityStopped = false;
     private boolean notificationPermissionAsked = false;
 
+    /** Prośba o mikrofon przed natywnym nagraniem; czekające wywołanie "start" (wątek UI). */
+    private ActivityResultLauncher<String> micPermission;
+    private String pendingStartId;
+    private JSONObject pendingStartArgs;
+
     @Override
     public void load() {
+        try {
+            // Rejestracja musi się odbyć przed onStart aktywności, a load() woła się w onCreate.
+            micPermission = getActivity().registerForActivityResult(new ActivityResultContracts.RequestPermission(), this::onMicPermission);
+        } catch (Throwable t) {
+            Log.w(TAG, "Nie udało się przygotować prośby o mikrofon", t);
+        }
         try {
             WebView webView = getBridge().getWebView();
             // Bezpieczne tylko dlatego, że WebView ładuje wyłącznie nasz serwis
@@ -45,8 +63,9 @@ public class NotujaPlugin extends Plugin {
                 new WebViewListener() {
                     @Override
                     public void onPageStarted(WebView view) {
-                        // Pełne przeładowanie strony kończy MediaRecorder - nie zostawiamy
-                        // powiadomienia "nagrywa" po nagraniu, którego już nie ma.
+                        // Pełne przeładowanie strony kończy MediaRecorder w stronie - nie zostawiamy
+                        // powiadomienia "nagrywa" po nagraniu, którego już nie ma. Nagranie natywne
+                        // trwa dalej (applyRecording go nie zatrzymuje), a nowa strona się pod nie podepnie.
                         if (recording) {
                             applyRecording(false, "");
                         }
@@ -73,9 +92,103 @@ public class NotujaPlugin extends Plugin {
 
     @Override
     protected void handleOnDestroy() {
-        // Aktywność (a z nią WebView) znika - nagranie w stronie też, więc usługa nie ma sensu.
+        // Aktywność (a z nią WebView) znika - nagranie w stronie też. Natywne nagranie trzyma usługę dalej.
         recording = false;
-        RecordingService.stop(getContext());
+        stopServiceIfIdle();
+    }
+
+    /** Usługa pierwszoplanowa działa, dopóki nagrywa strona albo nagrywanie natywne. */
+    private void stopServiceIfIdle() {
+        if (!SegmentRecorder.get(getContext()).isActive()) {
+            RecordingService.stop(getContext());
+        }
+    }
+
+    private void recorderCall(String id, String method, String argsJson) {
+        JSONObject args;
+        try {
+            args = new JSONObject(argsJson == null || argsJson.isEmpty() ? "{}" : argsJson);
+        } catch (JSONException e) {
+            args = new JSONObject();
+        }
+        if (
+            "start".equals(method) &&
+            ContextCompat.checkSelfPermission(getContext(), Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED
+        ) {
+            askMicThenStart(id, args);
+            return;
+        }
+        runRecorder(id, method, args);
+    }
+
+    private void runRecorder(String id, String method, JSONObject args) {
+        SegmentRecorder.get(getContext()).call(
+            method,
+            args,
+            result -> {
+                if ("start".equals(method) && result.optBoolean("ok")) {
+                    // Usługa typu microphone trzyma mikrofon przy zgaszonym ekranie i w tle.
+                    RecordingService.start(getContext(), args.optString("title", ""));
+                } else if ("stop".equals(method) && !recording) {
+                    stopServiceIfIdle();
+                }
+                replyToPage(id, result);
+            }
+        );
+    }
+
+    private void askMicThenStart(String id, JSONObject args) {
+        runOnUi(() -> {
+            if (micPermission == null || pendingStartId != null) {
+                replyToPage(id, error("permission"));
+                return;
+            }
+            pendingStartId = id;
+            pendingStartArgs = args;
+            try {
+                micPermission.launch(Manifest.permission.RECORD_AUDIO);
+            } catch (Throwable t) {
+                pendingStartId = null;
+                pendingStartArgs = null;
+                replyToPage(id, error("permission"));
+            }
+        });
+    }
+
+    private void onMicPermission(Boolean granted) {
+        String id = pendingStartId;
+        JSONObject args = pendingStartArgs;
+        pendingStartId = null;
+        pendingStartArgs = null;
+        if (id == null) {
+            return;
+        }
+        if (Boolean.TRUE.equals(granted)) {
+            runRecorder(id, "start", args);
+        } else {
+            replyToPage(id, error("permission"));
+        }
+    }
+
+    private void replyToPage(String id, JSONObject result) {
+        String js = "window.__notujaRecorderReply&&window.__notujaRecorderReply(" + JSONObject.quote(id) + "," + result + ")";
+        runOnUi(() -> {
+            try {
+                getBridge().getWebView().evaluateJavascript(js, null);
+            } catch (Throwable t) {
+                Log.w(TAG, "Odpowiedź dla strony nie doszła", t);
+            }
+        });
+    }
+
+    private static JSONObject error(String code) {
+        JSONObject o = new JSONObject();
+        try {
+            o.put("ok", false).put("error", code);
+        } catch (JSONException ignored) {
+            // nie zdarza się dla tych kluczy
+        }
+        return o;
     }
 
     /** Wywoływane z wątku mostu JS albo z wątku UI. Nigdy nie rzuca wyjątku. */
@@ -92,7 +205,7 @@ public class NotujaPlugin extends Plugin {
                 }
             } else {
                 recording = false;
-                RecordingService.stop(getContext());
+                stopServiceIfIdle();
                 runOnUi(this::restoreWebViewVisibility);
             }
         } catch (Throwable t) {
@@ -196,6 +309,20 @@ public class NotujaPlugin extends Plugin {
         @JavascriptInterface
         public void setRecording(boolean active, String title) {
             applyRecording(active, title == null ? "" : title);
+        }
+
+        /**
+         * Natywne nagrywanie: start, pause, resume, stop, status, list, read, delete.
+         * Wynik wraca asynchronicznie przez window.__notujaRecorderReply(id, wynik).
+         */
+        @JavascriptInterface
+        public void recorderCall(String id, String method, String argsJson) {
+            try {
+                NotujaPlugin.this.recorderCall(id == null ? "" : id, method == null ? "" : method, argsJson);
+            } catch (Throwable t) {
+                Log.w(TAG, "recorderCall", t);
+                replyToPage(id == null ? "" : id, error("failed"));
+            }
         }
 
         /** Dodatek poza kontraktem: czy usługa pierwszoplanowa faktycznie działa. */
